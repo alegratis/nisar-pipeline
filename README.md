@@ -96,3 +96,10 @@ Deleting the state files, manifests and output folders resets the pipeline compl
 ## License
 
 AGPL-3.0. The full text is in the LICENSE file.
+
+## Support
+
+The pipeline is free and stays free (AGPL-3.0). If it saved you a week of building,
+you can buy me a coffee here:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/N7N12CD5WZ)
