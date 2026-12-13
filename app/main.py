@@ -58,8 +58,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="NISAR pipeline", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"])
 
-# Static tier: COGs and PNGs live here, same volume the future nginx/TiTiler
-# container would mount.
+# Static tier: COGs and PNGs are served from here, so they can also be
+# mounted directly by any static file server.
 PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/tiles", StaticFiles(directory=str(PUBLIC_DIR)), name="tiles")
 
@@ -105,9 +105,9 @@ def manifest():
     return JSONResponse(content={"scenes": []}, status_code=200)
 
 # ---------------------------------------------------------------------------
-# Catalog for GUIs (V0-built viewers for Vigia / GeoSevilla): the list of
-# scenes with dates, extents and pre-rendered whole-frame URLs. Sort newest
-# first since that's what a picker wants.
+# Scene catalog: the list of ingested scenes with dates, extents and
+# pre-rendered whole-frame URLs. Sort newest first, which is what a
+# consumer wants.
 # ---------------------------------------------------------------------------
 @app.get("/scenes")
 def scenes():
