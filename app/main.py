@@ -236,3 +236,17 @@ def gunw_scene_crop(
         media_type="image/png",
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+# --- admin GUI wiring -------------------------------------------------------
+# Register the local-only admin router, then restore a saved AOI (written by
+# POST /admin/aoi) into the environment before the scheduler thread starts,
+# so an override survives container restarts.
+from admin import ADMIN_CFG_PATH, router as admin_router
+app.include_router(admin_router)
+if ADMIN_CFG_PATH.exists():
+    try:
+        saved = json.loads(ADMIN_CFG_PATH.read_text())["aoi_bbox"]
+        os.environ["AOI_BBOX"] = ",".join(str(v) for v in saved)
+        ingest.log(f"admin: restored saved AOI {saved} from {ADMIN_CFG_PATH}")
+    except Exception:
+        ingest.log("admin: saved AOI config unreadable, falling back to env")

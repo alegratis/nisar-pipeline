@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NISAR pipeline admin</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  body { font-family: sans-serif; margin: 0; display: flex; height: 100vh; }
+  #panel { width: 360px; padding: 16px; box-sizing: border-box; overflow-y: auto; border-right: 1px solid #ccc; }
+  #map { flex: 1; }
+  input { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 6px; }
+  button { padding: 8px 12px; margin: 4px 4px 4px 0; cursor: pointer; }
+  .row { display: flex; gap: 8px; }
+  .row input { min-width: 0; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  #msg { min-height: 36px; color: #555; }
+  .danger { color: #a00; border-color: #a00; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <h1>NISAR pipeline admin</h1>
+  <p>Area of interest, west / south / east / north in decimal degrees.</p>
+  <div class="row">
+    <input id="west" placeholder="west">
+    <input id="south" placeholder="south">
+    <input id="east" placeholder="east">
+    <input id="north" placeholder="north">
+  </div>
+  <button id="toggle">Draw mode: OFF</button>
+  <button id="save">Save AOI</button>
+  <button id="light">Run ingest now</button>
+  <button id="full" class="danger">Wipe + full re-ingest</button>
+  <p id="msg"></p>
+  <p>Toggle draw mode, drag a box on the map, review the numbers, then save. Saving persists across container restarts and applies to the next ingest run.</p>
+</div>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map("map").setView([4.1, -75.9], 9);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19}).addTo(map);
+const ids = ["west", "south", "east", "north"];
+let rect = null;
+function drawBox(w, s, e, n) {
+  if (rect) map.removeLayer(rect);
+  rect = L.rectangle([[s, w], [n, e]], {color: "#6d4aff", weight: 2}).addTo(map);
+}
+fetch("/admin/aoi").then(r => r.json()).then(d => {
+  ids.forEach((id, i) => document.getElementById(id).value = d.aoi_bbox[i]);
+  drawBox(d.aoi_bbox[0], d.aoi_bbox[1], d.aoi_bbox[2], d.aoi_bbox[3]);
+  map.fitBounds(rect.getBounds().pad(0.25));
+  document.getElementById("msg").textContent = "Loaded current box, source: " + d.source;
+});
+let drawing = false, dragStart = null;
+const toggleBtn = document.getElementById("toggle");
+toggleBtn.onclick = () => {
+  drawing = !drawing;
+  toggleBtn.textContent = drawing ? "Draw mode: ON" : "Draw mode: OFF";
+  if (drawing) { map.dragging.disable(); } else { map.dragging.enable(); }
+};
+map.on("mousedown", e => {
+  if (!drawing) return;
+  dragStart = e.latlng;
+  if (rect) map.removeLayer(rect);
+});
+map.on("mousemove", e => {
+  if (!drawing || !dragStart) return;
+  if (rect) map.removeLayer(rect);
+  rect = L.rectangle([dragStart, e.latlng], {color: "#6d4aff", weight: 2}).addTo(map);
+});
+map.on("mouseup", e => {
+  if (!drawing || !dragStart) return;
+  const b = L.latLngBounds(dragStart, e.latlng);
+  dragStart = null;
+  document.getElementById("west").value = b.getWest().toFixed(4);
+  document.getElementById("south").value = b.getSouth().toFixed(4);
+  document.getElementById("east").value = b.getEast().toFixed(4);
+  document.getElementById("north").value = b.getNorth().toFixed(4);
+  document.getElementById("msg").textContent = "Box drawn. Review the values, then Save AOI.";
+});
+document.getElementById("save").onclick = () => {
+  const v = ids.map(id => parseFloat(document.getElementById(id).value));
+  if (v.some(x => isNaN(x))) { msg("All four numbers are required."); return; }
+  fetch("/admin/aoi", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({west: v[0], south: v[1], east: v[2], north: v[3]})})
+    .then(r => r.json()).then(d => msg(d.ok ? "Saved. Takes effect on the next ingest run." : "Save failed: " + JSON.stringify(d)));
+};
+document.getElementById("light").onclick = () =>
+  fetch("/admin/reingest").then(r => r.json()).then(d => msg(d.ok ? d.mode + " run started in the background." : "Busy: " + d.detail));
+document.getElementById("full").onclick = () => {
+  if (!confirm("This wipes all state and outputs, then re-downloads everything against the saved AOI. Continue?")) return;
+  fetch("/admin/reingest?full=true").then(r => r.json()).then(d => msg(d.ok ? d.mode + " run started in the background." : "Busy: " + d.detail));
+};
+function msg(text) { document.getElementById("msg").textContent = text; }
+</script>
+</body>
+</html>
