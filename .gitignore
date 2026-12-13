@@ -1,7 +1,10 @@
 .env
-secrets/
+secrets/*
 data/
 output/
 app/debug_*.py
 __pycache__/
 *.pyc
+
+# allow only the example template, never real credentials
+!secrets/netrc.example
