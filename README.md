@@ -2,7 +2,7 @@
 
 Self-hosted pipeline and API for NISAR radar imagery: it ingests L2 GCOV (backscatter) and L2 GUNW (unwrapped displacement pairs) granules from the Alaska Satellite Facility, crops them to a configurable area of interest, and serves pre-rendered tiles plus dynamic crops over HTTP.
 
-Defaulting to an area of interest around Sevilla, Valle del Cauca, Colombia, where the August 2026 earthquake makes ground displacement analysis directly useful. Released as free software so other territories can watch their own ground move. See the AGPL-3.0 license for terms.
+Born out of the NASA ARSET NISAR training, and defaulting to an area of interest around Sevilla, Valle del Cauca, Colombia, a region that felt the August 2026 earthquake and where ground displacement analysis has direct practical value. Released as free software so other territories can watch their own ground move. See the AGPL-3.0 license for terms.
 
 ## About NISAR and L-band
 
