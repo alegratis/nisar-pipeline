@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+earthaccess
+h5py
+numpy
+rasterio
+pyproj
