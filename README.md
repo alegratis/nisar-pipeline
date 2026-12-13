@@ -4,6 +4,14 @@ Self-hosted pipeline and API for NISAR radar imagery: it ingests L2 GCOV (backsc
 
 Built to monitor ground displacement around Sevilla, Valle del Cauca, Colombia, including effects of the August 2026 earthquake, and released as free software so other territories can watch their own ground move. See the AGPL-3.0 license for terms.
 
+## About NISAR and L-band
+
+NISAR (NASA-ISRO Synthetic Aperture Radar) is a joint NASA and ISRO mission launched in July 2025, and the first radar satellite observing Earth in two bands simultaneously. This pipeline consumes the L-band products: a ~24 cm radar wavelength that penetrates clouds, works day and night, and passes through vegetation canopies, which makes it well suited to measuring ground deformation in vegetated tropical terrain where optical satellites are often blinded or confused.
+
+The mission orbits on a 12-day repeat cycle, so the same ground is revisited roughly twice a month, and consecutive passes are combined into interferograms: the difference between two radar snapshots tells you how far the ground moved in between, down to centimeters.
+
+**Coverage caveat:** NISAR is designed to observe nearly all land surfaces systematically, but usable products are not evenly distributed. Displacement pairs depend on coherence between passes, which degrades in dense vegetation, steep slopes, snow, or rapidly changing surfaces, and the archive is still young and uneven by region. Expect gaps: an area of interest may return few usable pairs even though the satellite passed over it. Check what exists for your region before building on this pipeline.
+
 ## Features
 
 - Scheduled ingest of GCOV and GUNW granules on an interval you control
