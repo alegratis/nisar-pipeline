@@ -2,8 +2,9 @@
 #
 # Routes under /admin change the AOI at runtime without hand-editing .env.
 # Guard: only connections from loopback or the docker bridge gateway are
-# served (an ssh port-forward from the LXC host arrives as the gateway
-# address); everything from the LAN or the Cloudflare tunnel gets 403.
+# served (an SSH port-forward through the docker host arrives as the
+# gateway address); requests from any other network source get 403,
+# including reverse proxies and anything exposing the port externally.
 # The check uses the socket source address, never forwarded headers, so
 # there is no password to leak and nothing to brute force.
 import json
