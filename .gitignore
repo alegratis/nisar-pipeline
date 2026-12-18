@@ -1,10 +1,11 @@
 .env
 secrets/*
-data/
+data/*
+!data/chain_gunw.py
+!data/validar_anclas.py
+!data/validar_cadena.py
+!data/zonas_control.geojson
 output/
 app/debug_*.py
 __pycache__/
 *.pyc
-
-# allow only the example template, never real credentials
-!secrets/netrc.example

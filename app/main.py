@@ -203,17 +203,20 @@ def gunw_scene_crop(
     trim: float = Query(0.02, ge=0.0, le=0.25),
 ):
     pair = _gunw_pair_by_id(pair_id)
-    w, s, e, n = _parse_bbox(bbox)
-    cog = _gunw_cog_path_for(pair)
+    return _render_gunw_crop(_gunw_cog_path_for(pair), bbox, width, classes, trim)
+
+
+def _render_gunw_crop(cog, bbox, width, classes, trim):
+    w, s_, e, n = _parse_bbox(bbox)
     if not cog.exists():
         raise HTTPException(status_code=410, detail=f"COG missing on disk: {cog.name}")
 
     with rasterio.open(cog) as ds:
         sb = ds.bounds
         cw, ce = max(w, sb.left), min(e, sb.right)
-        cs, cn = max(s, sb.bottom), min(n, sb.top)
+        cs, cn = max(s_, sb.bottom), min(n, sb.top)
         if cw >= ce or cs >= cn:
-            raise HTTPException(status_code=404, detail="bbox does not intersect this pair")
+            raise HTTPException(status_code=404, detail="bbox does not intersect this product")
         window = from_bounds(cw, cs, ce, cn, transform=ds.transform)
         src_h = max(int(window.height), 1)
         src_w = max(int(window.width), 1)
@@ -236,6 +239,60 @@ def gunw_scene_crop(
         media_type="image/png",
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+GUNW_CHAIN_MANIFEST_PATH = PUBLIC_DIR / "gunw_chain_manifest.json"
+
+
+def _load_gunw_chain_manifest() -> dict:
+    if GUNW_CHAIN_MANIFEST_PATH.exists():
+        return json.loads(GUNW_CHAIN_MANIFEST_PATH.read_text())
+    return {"chains": []}
+
+
+def _gunw_chain_path_for(entry: dict) -> Path:
+    rel = entry["cog"].removeprefix("/tiles/")
+    return PUBLIC_DIR / rel
+
+
+@app.get("/gunw/chains")
+def gunw_chains(chain: str = Query(None, description="filter by chain tag, e.g. A4_4000_1038")):
+    entries = _load_gunw_chain_manifest()["chains"]
+    if chain:
+        entries = [e for e in entries if e["chain"] == chain]
+    tags: dict = {}
+    for e in entries:
+        t = tags.setdefault(e["chain"], {"chain": e["chain"], "dates": 0, "ff": [],
+                                         "first": e["date"], "last": e["date"]})
+        t["dates"] += 1
+        if "finite_frac" in e:
+            t["ff"].append(e["finite_frac"])
+        t["first"] = min(t["first"], e["date"])
+        t["last"] = max(t["last"], e["date"])
+    summary = []
+    for t in sorted(tags.values(), key=lambda x: x["chain"]):
+        ff = t.pop("ff")
+        mean = round(sum(ff) / len(ff), 4) if ff else None
+        t["finite_frac_mean"] = mean
+        t["usable"] = bool(mean is not None and mean >= 0.5)
+        summary.append(t)
+    return {"count": len(entries), "chains": summary, "entries": entries}
+
+
+@app.get("/gunw/chain/{chain_tag}/crop")
+def gunw_chain_crop(
+    chain_tag: str,
+    date: str = Query(..., description="secondary date YYYY-MM-DD of the chained product"),
+    bbox: str = Query(..., description="west,south,east,north decimal degrees"),
+    width: int = Query(1024, ge=256, le=2048, description="output image width in px"),
+    classes: int = Query(8, ge=3, le=16),
+    trim: float = Query(0.02, ge=0.0, le=0.25),
+):
+    entries = [e for e in _load_gunw_chain_manifest()["chains"]
+               if e["chain"] == chain_tag and e["date"] == date]
+    if not entries:
+        raise HTTPException(status_code=404, detail=f"unknown chain/date: {chain_tag} {date}")
+    return _render_gunw_crop(_gunw_chain_path_for(entries[0]), bbox, width, classes, trim)
 
 # --- admin GUI wiring -------------------------------------------------------
 # Register the local-only admin router, then restore a saved AOI (written by

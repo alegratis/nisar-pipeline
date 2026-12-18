@@ -1,10 +1,12 @@
 """GUNW ingest: displacement pairs over the AOI. See ingest.py for GCOV."""
 
 import hashlib
+import json
 import os
 import re
 import shutil
 import traceback
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from rasterio.transform import Affine
 from pyproj import Transformer
 
 from ingest import log, _atomic_json, _load_json, _write_native, _warp_to_4326
+from anchors import anchor_plane
 
 _C = 299792458.0
 _FREQ_A = "/science/LSAR/GUNW/grids/frequencyA"
@@ -153,6 +156,23 @@ def _process_gunw(g, cfg: GunwCfg, dirs: dict) -> dict:
             h5file[f"{sub}/coherenceMagnitude"][iy_lo:iy_hi, ix_lo:ix_hi],
             dtype=np.float32,
         )
+        invalid = np.zeros(phase.shape, dtype=bool)
+        if f"{sub}/connectedComponents" in h5file:
+            cc = np.asarray(
+                h5file[f"{sub}/connectedComponents"][iy_lo:iy_hi, ix_lo:ix_hi],
+                dtype=np.uint16,
+            )
+            invalid |= cc == 0
+        if f"{sub}/validDataMask" in h5file:
+            vdm = np.asarray(
+                h5file[f"{sub}/validDataMask"][iy_lo:iy_hi, ix_lo:ix_hi],
+                dtype=np.uint8,
+            )
+            invalid |= vdm == 0
+        if f"{sub}/validDataMask" not in h5file:
+            # PROVISIONAL: sin validDataMask, los ceros de relleno viajan dentro de cc==1
+            invalid |= phase == 0
+        phase[invalid] = np.nan
         freq = float(h5file[f"{_FREQ_A}/centerFrequency"][()])
         ref_date = h5file[f"{_IDENT}/referenceZeroDopplerStartTime"][()].decode()[:10]
         sec_date = h5file[f"{_IDENT}/secondaryZeroDopplerStartTime"][()].decode()[:10]
@@ -183,6 +203,8 @@ def _process_gunw(g, cfg: GunwCfg, dirs: dict) -> dict:
     disp = np.where(keep, disp, np.nan).astype(np.float32)
     coh_out = np.where(keep, coh, np.nan).astype(np.float32)
     kept_frac = float(keep.mean())
+    disp, anchor_info = anchor_plane(disp, transform, src_crs)
+    log(f"    anchor {anchor_info['anchor_mode']} {anchor_info}")
 
     log(f"    pair {ref_date} -> {sec_date} ({baseline}d), frame {frame} "
         f"{pass_dir}/{look_dir}, full_frame={full_frame}")
@@ -230,6 +252,10 @@ def _process_gunw(g, cfg: GunwCfg, dirs: dict) -> dict:
         "kept_frac": round(kept_frac, 4),
     } if finite.size else {}
 
+    try:
+        fobjs[0].close()
+    except Exception:
+        pass
     return {
         "id": ur,
         "product_type": "gunw",
@@ -312,7 +338,15 @@ def run_gunw_once(data_dir: Path):
     new_pairs, errors = [], []
     for g, pk in todo:
         try:
-            new_pairs.append(_process_gunw(g, cfg, dirs))
+            for _attempt in (1, 2, 3):
+                try:
+                    new_pairs.append(_process_gunw(g, cfg, dirs))
+                    break
+                except Exception:
+                    if _attempt == 3:
+                        raise
+                    log(f"    attempt {_attempt} failed, waiting 60s before retry")
+                    time.sleep(60)
             processed.add(g["umm"]["GranuleUR"])
             if pk:
                 pair_keys.add(pk)
