@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import time
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,36 +18,67 @@ from fastapi.staticfiles import StaticFiles
 import gunw_ingest
 import ingest
 import render
+import runlock
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 PUBLIC_DIR = DATA_DIR / "public"
 MANIFEST_PATH = PUBLIC_DIR / "manifest.json"
 STATE_PATH = DATA_DIR / "state.json"
 
-INTERVAL_SECONDS = float(os.environ.get("INGEST_INTERVAL_HOURS", "12")) * 3600
+
+def _next_slot_epoch():
+    slots = [s.strip() for s in os.environ.get("INGEST_SLOTS_UTC", "00:00,12:00").split(",") if s.strip()]
+    now = time.time()
+    today = now - (now % 86400)
+    epochs = []
+    for s in slots:
+        hh, mm = (int(v) for v in s.split(":"))
+        epochs.append(today + hh * 3600 + mm * 60)
+    for e in sorted(epochs):
+        if e > now:
+            return e
+    return min(epochs) + 86400
+
+
+def _fmt_utc(ts):
+    return time.strftime("%Y-%m-%d %H:%M", time.gmtime(ts))
+
+
+def _sleep_until(ts):
+    while True:
+        remaining = ts - time.time()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 300))
+
 
 def scheduler_loop():
     time.sleep(5)  # let uvicorn finish booting first
-    if os.environ.get("RUN_INGEST_ON_STARTUP", "true") != "true":
-        ingest.log("startup run skipped (RUN_INGEST_ON_STARTUP=false); next run in "
-                   f"{int(INTERVAL_SECONDS // 3600)}h")
-        time.sleep(INTERVAL_SECONDS)
+    if os.environ.get("RUN_INGEST_ON_STARTUP", "true") == "false":
+        nxt = _next_slot_epoch()
+        ingest.log(f"startup run skipped (RUN_INGEST_ON_STARTUP=false); next run at {_fmt_utc(nxt)} UTC")
+        _sleep_until(nxt)
     while True:
-        try:
-            ingest.run_once(DATA_DIR)
-        except Exception:
-            ingest.log("INGEST RUN FAILED AT TOP LEVEL, continuing anyway")
-            traceback_path = DATA_DIR / "last_traceback.txt"
-            import traceback
-            traceback_path.write_text(traceback.format_exc())
-        try:
-            gunw_ingest.run_gunw_once(DATA_DIR)
-        except Exception:
-            ingest.log("GUNW INGEST RUN FAILED AT TOP LEVEL, continuing anyway")
-            traceback_path = DATA_DIR / "last_gunw_traceback.txt"
-            import traceback
-            traceback_path.write_text(traceback.format_exc())
-        time.sleep(INTERVAL_SECONDS)
+        if not runlock.RUN_LOCK.acquire(blocking=False):
+            ingest.log("scheduler: a run is already active, skipping this slot")
+        else:
+            try:
+                ingest.log("scheduler waking: starting ingest run")
+                try:
+                    ingest.run_once(DATA_DIR)
+                except Exception:
+                    ingest.log("INGEST RUN FAILED AT TOP LEVEL, continuing anyway")
+                    (DATA_DIR / "last_traceback.txt").write_text(traceback.format_exc())
+                try:
+                    gunw_ingest.run_gunw_once(DATA_DIR)
+                except Exception:
+                    ingest.log("GUNW INGEST RUN FAILED AT TOP LEVEL, continuing anyway")
+                    (DATA_DIR / "last_gunw_traceback.txt").write_text(traceback.format_exc())
+            finally:
+                runlock.RUN_LOCK.release()
+        nxt = _next_slot_epoch()
+        ingest.log(f"scheduler: run finished, next run at {_fmt_utc(nxt)} UTC")
+        _sleep_until(nxt)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

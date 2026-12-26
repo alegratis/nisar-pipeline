@@ -91,7 +91,7 @@ def set_aoi(payload: AoiPayload):
 
 # Re-ingest: run now (light) or wipe state and outputs and redownload (full).
 PUBLIC_DIR = DATA_DIR / "public"
-_RUN_LOCK = threading.Lock()
+from runlock import RUN_LOCK as _RUN_LOCK
 
 def _full_wipe():
     # remove pipeline state + rendered outputs so the next run re-downloads

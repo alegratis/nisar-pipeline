@@ -85,10 +85,10 @@ document.getElementById("save").onclick = () => {
     .then(r => r.json()).then(d => msg(d.ok ? "Saved. Takes effect on the next ingest run." : "Save failed: " + JSON.stringify(d)));
 };
 document.getElementById("light").onclick = () =>
-  fetch("/admin/reingest").then(r => r.json()).then(d => msg(d.ok ? d.mode + " run started in the background." : "Busy: " + d.detail));
+  fetch("/admin/reingest", {method: "POST"}).then(r => r.json()).then(d => msg(d.ok ? d.mode + " run started in the background." : "Busy: " + d.detail));
 document.getElementById("full").onclick = () => {
   if (!confirm("This wipes all state and outputs, then re-downloads everything against the saved AOI. Continue?")) return;
-  fetch("/admin/reingest?full=true").then(r => r.json()).then(d => msg(d.ok ? d.mode + " run started in the background." : "Busy: " + d.detail));
+  fetch("/admin/reingest?full=true", {method: "POST"}).then(r => r.json()).then(d => msg(d.ok ? d.mode + " run started in the background." : "Busy: " + d.detail));
 };
 function msg(text) { document.getElementById("msg").textContent = text; }
 </script>
